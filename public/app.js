@@ -314,17 +314,20 @@ function notesNodes(text) {
 
 function entryRow(e, label, depth) {
   const vars = { "--depth": depth };
-  const levelBadge = el("span", { class: "badge", text: `Livello ${e.level}` });
+  // Livello: solo il numero, colorato, accanto al titolo
+  const levelNum = el("span", { class: "lvl-num lvl-num-" + e.level, text: String(e.level), title: `Livello ${e.level}` });
+  const title = el("div", { class: "title-row" }, el("strong", { text: label }), levelNum);
 
   // Voce sopra il livello dell'utente: nome e username sì, segreto e note no
   if (e.locked) {
     return el("div", { class: "row item level-" + e.level, vars },
       el("div", { class: "meta" },
-        el("strong", { text: label }),
-        el("span", { class: "muted small", text: e.username || "—" }),
+        title,
+        el("div", { class: "sub-row" },
+          el("span", { class: "muted small", text: e.username || "—" }),
+          el("div", { class: "secret" }, el("span", { class: "muted small", text: "🔒 Segreto non visibile" })),
+        ),
       ),
-      el("div", { class: "secret" }, el("span", { class: "muted small", text: "🔒 Segreto non visibile" })),
-      el("div", { class: "actions" }, levelBadge),
     );
   }
 
@@ -338,7 +341,6 @@ function entryRow(e, label, depth) {
   });
 
   const actions = el("div", { class: "actions" },
-    levelBadge,
     reveal,
     el("button", { text: "Copia segreto", onclick: () => copy(e.secret, "Segreto copiato") }),
   );
@@ -352,11 +354,13 @@ function entryRow(e, label, depth) {
 
   return el("div", { class: "row item level-" + e.level, vars },
     el("div", { class: "meta" },
-      el("strong", { text: label }),
-      el("span", { class: "muted small", text: e.username || "—" }),
+      title,
+      el("div", { class: "sub-row" },
+        el("span", { class: "muted small", text: e.username || "—" }),
+        el("div", { class: "secret" }, secretCode),
+      ),
       e.notes ? el("span", { class: "muted small" }, ...notesNodes(e.notes)) : '',
     ),
-    el("div", { class: "secret" }, secretCode),
     actions,
   );
 }

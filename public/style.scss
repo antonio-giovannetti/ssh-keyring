@@ -44,6 +44,14 @@ $level-colors: (
   }
 }
 
+// Numero di livello accanto al titolo della voce
+.title-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.title-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvl-num { font-size: 13px; font-weight: 700; flex: none; margin-left: auto; padding: 1px 7px; border: 2px solid currentColor; border-radius: 6px; }
+@each $level, $color in $level-colors {
+  .lvl-num-#{$level} { color: $color; }
+}
+
 // Intestazione: bordo inferiore del colore del livello dell'utente
 @each $level, $color in $level-colors {
   .hdr-level-#{$level} {
@@ -110,6 +118,7 @@ h2 { font-size: 18px; margin: 0 0 12px; }
 .narrow { max-width: 620px; margin: 8vh auto 0; }
 
 .top {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -350,4 +359,22 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 // Rientro per livello di profondità (--depth impostato da app.js)
 .folder, .item {
   margin-left: calc(var(--depth, 0) * #{$indent-step});
+}
+
+// Intestazione su schermi stretti: le voci vanno a capo, il titolo occupa una riga intera
+@media (max-width: 640px) {
+  .top {
+    gap: 8px 10px; padding: 10px 12px;
+    > strong { flex-basis: 100%; }
+    > .grow { display: none; }
+    #who { overflow-wrap: anywhere; min-width: 0; }
+    button, a.button { padding: 8px 12px; min-height: 36px; }
+  }
+}
+
+// Username e segreto sulla stessa riga, dentro la colonna della voce
+.sub-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0;
+  > span { min-width: 0; }
+  > .secret { flex: none; }
 }

@@ -21,7 +21,7 @@ h2 { font-size: 18px; margin: 0 0 12px; }
 .error { color: var(--danger); min-height: 1.4em; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
 .narrow { max-width: 620px; margin: 8vh auto 0; }
-.top { display: flex; align-items: center; gap: 12px; padding: 12px 18px;
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 18px;
   background: var(--surface); border-bottom: 1px solid var(--border); }
 main { max-width: 860px; margin: 0 auto; padding: 18px; }
 pre, code { background: var(--code); border-radius: 6px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
@@ -96,3 +96,23 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .hdr-level-3 { border-bottom: 3px solid #eab308; }
 .hdr-level-4 { border-bottom: 3px solid #f97316; }
 .hdr-level-5 { border-bottom: 3px solid #dc2626; }
+
+/* Intestazione su schermi stretti: le voci vanno a capo, il titolo occupa una riga intera */
+@media (max-width: 640px) {
+  .top { gap: 8px 10px; padding: 10px 12px; }
+  .top > strong { flex-basis: 100%; }
+  .top > .grow { display: none; }
+  .top #who { overflow-wrap: anywhere; min-width: 0; }
+  .top button, .top a.button { padding: 8px 12px; min-height: 36px; }
+}
+.title-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.title-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvl-num { font-size: 13px; font-weight: 700; flex: none; margin-left: auto; padding: 1px 7px; border: 2px solid currentColor; border-radius: 6px; }
+.lvl-num-1 { color: #16a34a; }
+.lvl-num-2 { color: #84cc16; }
+.lvl-num-3 { color: #eab308; }
+.lvl-num-4 { color: #f97316; }
+.lvl-num-5 { color: #dc2626; }
+.sub-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.sub-row > span { min-width: 0; }
+.sub-row > .secret { flex: none; }
