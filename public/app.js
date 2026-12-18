@@ -286,6 +286,31 @@ function renderNode(node, container, depth) {
   for (const x of leaves) container.append(entryRow(x.entry, x.leaf, depth));
 }
 
+// Le note diventano testo, tranne gli URL http(s): ognuno diventa un link "Link".
+// Nessun HTML dalle note: il testo passa solo da nodi di testo e attributi controllati.
+function notesNodes(text) {
+  const out = [];
+  const re = /https?:\/\/[^\s<>"']+/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    let url = m[0];
+    const trailing = /[.,;:!?)\]]+$/.exec(url); // punteggiatura finale fuori dal link
+    if (trailing) url = url.slice(0, -trailing[0].length);
+    try {
+      new URL(url);
+    } catch {
+      continue;
+    }
+    out.push(document.createTextNode(text.slice(last, m.index)));
+    out.push(el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: "Link" }));
+    last = m.index + url.length;
+    re.lastIndex = last;
+  }
+  out.push(document.createTextNode(text.slice(last)));
+  return out;
+}
+
 function entryRow(e, label, depth) {
   const vars = { "--depth": depth };
   const levelBadge = el("span", { class: "badge", text: `Livello ${e.level}` });
@@ -328,7 +353,7 @@ function entryRow(e, label, depth) {
     el("div", { class: "meta" },
       el("strong", { text: label }),
       el("span", { class: "muted small", text: e.username || "—" }),
-      e.notes ? el("span", { class: "muted small", text: e.notes }) : '',
+      e.notes ? el("span", { class: "muted small" }, ...notesNodes(e.notes)) : '',
     ),
     el("div", { class: "secret" }, secretCode),
     actions,
