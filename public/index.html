@@ -13,12 +13,21 @@
   <span id="who" class="muted"></span>
   <span id="role" class="badge"></span>
   <span class="grow"></span>
+  <a id="admin" class="button" href="admin" hidden>Amministrazione</a>
   <button id="logout" hidden>Esci</button>
 </header>
 
 <main>
   <!-- Login: file della chiave, firma nel browser, accesso automatico -->
   <section id="login" class="card narrow" hidden>
+    <div id="entraBox" hidden>
+      <h1>Accesso con Microsoft</h1>
+      <p class="muted">Usa il tuo account aziendale Microsoft Entra ID.</p>
+      <div class="row">
+        <a id="entra" class="button primary" href="auth/entra/login">Accedi con Microsoft</a>
+      </div>
+      <p class="muted small sep">oppure con la chiave SSH</p>
+    </div>
     <h1>Accesso con chiave SSH</h1>
     <p class="muted">Scegli il file della tua chiave privata. Viene letto e firmato nel browser: non viene inviato al server e l'accesso parte da solo.
 <br>Di solito &egrave; un file che si trova sotto la cartella <i>home</i> dell'utente, nella cartella ".ssh"</p>

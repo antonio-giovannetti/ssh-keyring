@@ -58,6 +58,21 @@ input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px s
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .cmdbox { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 14px; }
 .cmdbox pre { flex: 1; margin: 0; min-height: 2.5em; }
+a.button { display: inline-block; text-decoration: none; font-size: 14px; padding: 7px 13px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+a.button:hover { filter: brightness(.96); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.sep { margin: 16px 0 4px; }
+.check input { width: auto; margin-right: 8px; }
+.table-wrap { overflow-x: auto; }
+table.users { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.users th, table.users td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.users th { color: var(--muted); font-weight: 500; }
+table.users .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+td.actions-cell { white-space: nowrap; text-align: right; }
+td.actions-cell button { margin-left: 6px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+
 .folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px;
   background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; }
 .tree-toggle { padding: 2px 8px; min-width: 2.2em; }

@@ -21,6 +21,8 @@ sudo -u "$SERVICE_USER" test -r "$APP_DIR/server.js" \
   || { echo "$SERVICE_USER non può leggere $APP_DIR/server.js" >&2; exit 1; }
 sudo -u "$SERVICE_USER" test -w "$APP_DIR" \
   || { echo "$SERVICE_USER non può scrivere in $APP_DIR (serve per data/)" >&2; exit 1; }
+sudo -u "$SERVICE_USER" test -w "$APP_DIR/config" \
+  || { echo "$SERVICE_USER non può scrivere in $APP_DIR/config (serve per la pagina admin)" >&2; exit 1; }
 
 # Node.js: cerca il binario nella shell di login dell'utente (così trova anche nvm)
 NODE_BIN="${NODE_BIN:-$(sudo -u "$SERVICE_USER" bash -lc 'command -v node' 2>/dev/null || true)}"

@@ -15,6 +15,41 @@ const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const MAX_CHALLENGES = 1000;
 const COOKIE_SECURE = process.env.COOKIE_SECURE === "1"; // imposta a 1 dietro HTTPS
+const ENTRA_LOGIN_TTL_MS = 5 * 60 * 1000;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/* ---------- Microsoft Entra ID (SSO facoltativo) ---------- */
+const ENTRA = {
+  tenantId: process.env.ENTRA_TENANT_ID || "",
+  clientId: process.env.ENTRA_CLIENT_ID || "",
+  clientSecret: process.env.ENTRA_CLIENT_SECRET || "",
+  redirectUri: process.env.ENTRA_REDIRECT_URI || "",
+};
+
+// Attivo solo se sono impostate tutte e quattro le variabili; a metà configurazione il server non parte
+function checkEntraConfig() {
+  const set = Object.values(ENTRA).filter(Boolean).length;
+  if (set === 0) return false;
+  if (set !== 4) {
+    throw new Error("Entra ID: imposta tutte e quattro le variabili ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_REDIRECT_URI, oppure nessuna.");
+  }
+  if (!GUID.test(ENTRA.tenantId) || !GUID.test(ENTRA.clientId)) {
+    throw new Error("ENTRA_TENANT_ID e ENTRA_CLIENT_ID devono essere GUID.");
+  }
+  if (!/^https:\/\/|^http:\/\/localhost/.test(ENTRA.redirectUri)) {
+    throw new Error("ENTRA_REDIRECT_URI deve essere un URL https (http solo per localhost).");
+  }
+  if (!new URL(ENTRA.redirectUri).pathname.endsWith("/auth/entra/callback")) {
+    throw new Error("ENTRA_REDIRECT_URI deve terminare con /auth/entra/callback.");
+  }
+  return true;
+}
+const ENTRA_ENABLED = checkEntraConfig();
+// Percorso pubblico dell'app (es. "/" oppure "/keyring/"), ricavato dal redirect URI:
+// serve per i redirect quando l'app è dietro un reverse proxy con prefisso
+const APP_BASE = ENTRA_ENABLED
+  ? new URL(ENTRA.redirectUri).pathname.replace(/\/auth\/entra\/callback$/, "/")
+  : "/";
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
@@ -34,6 +69,9 @@ const STATIC = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/sshsign.js": ["sshsign.js", "text/javascript; charset=utf-8"],
+  "/admin": ["admin.html", "text/html; charset=utf-8"],
+  "/admin/": ["admin.html", "text/html; charset=utf-8"],
+  "/admin.js": ["admin.js", "text/javascript; charset=utf-8"],
 };
 
 const MASTER_KEY = loadMasterKey();
@@ -53,6 +91,8 @@ let ALLOWED_SIGNERS = writeAllowedSigners(USERS);
 
 const challenges = new Map(); // nonce -> scadenza
 const sessions = new Map();   // token -> { user, expiresAt, ... }
+const entraLogins = new Map(); // state -> { nonce, verifier, expiresAt } (accessi Entra in corso)
+let jwksCache = { keys: [], fetchedAt: 0 };
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -67,8 +107,13 @@ function loadMasterKey() {
 
 function loadUsers() {
   const cfg = JSON.parse(fs.readFileSync(ACCESS_FILE, "utf8"));
-  const users = cfg.users || [];
+  return parseUsers(cfg.users || []);
+}
+
+// Valida l'elenco utenti: stesse regole all'avvio, al ricaricamento e prima di ogni salvataggio dall'amministrazione
+function parseUsers(users) {
   const seen = new Set();
+  const seenOid = new Set();
   users.forEach((u, idx) => {
     if (typeof u.name !== "string" || !/^[\p{L}\p{N}._'\- ]{1,64}$/u.test(u.name) || u.name !== u.name.trim()) {
       throw new Error(`Nome non valido: "${u.name}" (lettere, cifre, spazi, . _ ' - ; niente spazi iniziali o finali)`);
@@ -94,6 +139,19 @@ function loadUsers() {
     u.scopeSource = src;
     if (/[\r\n]/.test(u.publicKey) || !/^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+/.test(u.publicKey)) {
       throw new Error(`Chiave pubblica non valida per ${u.name}`);
+    }
+    // Object ID dell'utente in Entra ID (facoltativo): abilita l'accesso con Microsoft
+    if (u.entraOid !== undefined) {
+      if (typeof u.entraOid !== "string" || !GUID.test(u.entraOid)) {
+        throw new Error(`entraOid non valido per ${u.name} (GUID dell'oggetto utente in Entra ID)`);
+      }
+      const oid = u.entraOid.toLowerCase();
+      if (seenOid.has(oid)) throw new Error(`entraOid duplicato: ${u.entraOid}`);
+      seenOid.add(oid);
+    }
+    // Amministratore: può usare la pagina /admin per modificare config/access.json
+    if (u.admin !== undefined && typeof u.admin !== "boolean") {
+      throw new Error(`Campo "admin" non valido per ${u.name} (true o false)`);
     }
   });
   return users;
@@ -149,9 +207,203 @@ async function verifySignature(nonce, signature) {
   }
 }
 
+/* ---------- Microsoft Entra ID: flusso OIDC authorization code + PKCE ---------- */
+const ENTRA_AUTHORITY = () => `https://login.microsoftonline.com/${ENTRA.tenantId}`;
+const JWKS_REFRESH_MS = 5 * 60 * 1000;
+
+// Chiavi di firma di Entra ID, rilette se compare un kid sconosciuto (al massimo ogni 5 minuti)
+async function entraSigningKey(kid) {
+  const find = () => jwksCache.keys.find(k => k.kid === kid);
+  const cached = find();
+  if (cached) return cached;
+  if (Date.now() - jwksCache.fetchedAt < JWKS_REFRESH_MS) return null;
+  const r = await fetch(`${ENTRA_AUTHORITY()}/discovery/v2.0/keys`, { signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error(`JWKS HTTP ${r.status}`);
+  const body = await r.json();
+  jwksCache = { keys: Array.isArray(body.keys) ? body.keys : [], fetchedAt: Date.now() };
+  return find() || null;
+}
+
+// Verifica firma RS256, emittente, destinatario, tenant, scadenza, nonce; restituisce le claim
+async function verifyIdToken(idToken, expectedNonce) {
+  const parts = String(idToken).split(".");
+  if (parts.length !== 3) throw new Error("id_token non valido");
+  const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+  const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  if (header.alg !== "RS256") throw new Error("algoritmo non ammesso");
+
+  const jwk = await entraSigningKey(header.kid);
+  if (!jwk) throw new Error("chiave di firma non trovata");
+  const key = crypto.createPublicKey({ key: jwk, format: "jwk" });
+  const signed = Buffer.from(`${parts[0]}.${parts[1]}`);
+  if (!crypto.verify("RSA-SHA256", signed, key, Buffer.from(parts[2], "base64url"))) {
+    throw new Error("firma non valida");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const skew = 120;
+  if (claims.iss !== `${ENTRA_AUTHORITY()}/v2.0`) throw new Error("emittente non valido");
+  if (claims.aud !== ENTRA.clientId) throw new Error("destinatario non valido");
+  if (claims.tid !== ENTRA.tenantId) throw new Error("tenant non valido");
+  if (typeof claims.exp !== "number" || claims.exp + skew < now) throw new Error("token scaduto");
+  if (typeof claims.nbf === "number" && claims.nbf - skew > now) throw new Error("token non ancora valido");
+  if (claims.nonce !== expectedNonce) throw new Error("nonce non valido");
+  if (typeof claims.oid !== "string" || !GUID.test(claims.oid)) throw new Error("oid mancante");
+  return claims;
+}
+
+// Scambio del codice con il token endpoint (il client secret resta sul server)
+async function exchangeEntraCode(code, verifier) {
+  const body = new URLSearchParams({
+    client_id: ENTRA.clientId,
+    client_secret: ENTRA.clientSecret,
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: ENTRA.redirectUri,
+    code_verifier: verifier,
+  });
+  const r = await fetch(`${ENTRA_AUTHORITY()}/oauth2/v2.0/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || typeof data.id_token !== "string") {
+    throw new Error(`token endpoint: ${data.error || `HTTP ${r.status}`}`);
+  }
+  return data.id_token;
+}
+
+function pruneEntraLogins() {
+  const now = Date.now();
+  for (const [state, l] of entraLogins) if (l.expiresAt < now) entraLogins.delete(state);
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { Location: location, "Cache-Control": "no-store", ...SECURITY_HEADERS });
+  res.end();
+}
+
+// Avvia il login: genera state, nonce e verificatore PKCE, poi rimanda a Microsoft
+function entraStart(res) {
+  if (!ENTRA_ENABLED) throw httpError(404, "Non trovato");
+  pruneEntraLogins();
+  if (entraLogins.size >= MAX_CHALLENGES) throw httpError(503, "Troppe richieste, riprova tra poco");
+  const state = newToken();
+  const nonce = newToken();
+  const verifier = newToken();
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  entraLogins.set(state, { nonce, verifier, expiresAt: Date.now() + ENTRA_LOGIN_TTL_MS });
+
+  const q = new URLSearchParams({
+    client_id: ENTRA.clientId,
+    response_type: "code",
+    redirect_uri: ENTRA.redirectUri,
+    response_mode: "query",
+    scope: "openid profile",
+    state,
+    nonce,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  return redirect(res, `${ENTRA_AUTHORITY()}/oauth2/v2.0/authorize?${q}`);
+}
+
+// Ritorno da Microsoft: controlla state, scambia il codice, verifica il token, apre la sessione
+async function entraCallback(url, res) {
+  if (!ENTRA_ENABLED) throw httpError(404, "Non trovato");
+  const fail = (reason, detail = reason) => {
+    audit("-", "entra-login-failed", detail);
+    return redirect(res, `${APP_BASE}?auth=${reason}`);
+  };
+
+  const state = url.searchParams.get("state") || "";
+  const code = url.searchParams.get("code") || "";
+  const pending = entraLogins.get(state);
+  entraLogins.delete(state); // monouso
+  if (url.searchParams.get("error")) return fail("failed", url.searchParams.get("error"));
+  if (!pending || pending.expiresAt < Date.now()) return fail("expired");
+  if (!code || code.length > 4000) return fail("failed", "codice mancante");
+
+  try {
+    const idToken = await exchangeEntraCode(code, pending.verifier);
+    const claims = await verifyIdToken(idToken, pending.nonce);
+
+    // Come per l'accesso con chiave: ricarica config/access.json a ogni login
+    refreshUsers();
+    const user = USERS.find(u => u.entraOid && u.entraOid.toLowerCase() === claims.oid.toLowerCase());
+    if (!user) {
+      audit("-", "entra-login-denied", claims.oid);
+      return deniedPage(res, claims.oid);
+    }
+
+    const token = openSession(user);
+    audit(user.name, "login", `${user.role} (entra)`);
+    return postLoginPage(res, token);
+  } catch (err) {
+    console.error("Accesso Entra ID fallito:", err.message);
+    return fail("failed", err.message);
+  }
+}
+
+// Risposta con cookie e redirect lato pagina: dopo un redirect cross-site il cookie SameSite=Strict
+// non verrebbe inviato alla home, quindi la navigazione parte dalla nostra stessa origine
+function postLoginPage(res, token) {
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Set-Cookie": cookie(token, SESSION_TTL_MS / 1000),
+    ...SECURITY_HEADERS,
+  });
+  res.end(
+    '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>Accesso</title>' +
+    `<meta http-equiv="refresh" content="0; url=${APP_BASE}"></head><body><p><a href="${APP_BASE}">Continua</a></p></body></html>`
+  );
+}
+
+// Accesso Microsoft riuscito ma account non abilitato: mostra l'Object ID da comunicare all'amministratore.
+// Nessuna sessione viene aperta.
+function deniedPage(res, oid) {
+  res.writeHead(403, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
+  });
+  res.end(
+    '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>Accesso non abilitato</title>' +
+    '<link rel="stylesheet" href="' + APP_BASE + 'style.css"></head><body>' +
+    '<main><section class="card narrow">' +
+    '<h1>Accesso non abilitato</h1>' +
+    '<p>Hai effettuato l\'accesso con Microsoft, ma il tuo account non è ancora abilitato a questo keyring.</p>' +
+    '<p>Comunica questo Object ID all\'amministratore, per ottenere l\'accesso:</p>' +
+    '<pre>' + escapeHtml(oid) + '</pre>' +
+    '<p><a href="' + APP_BASE + '">Torna alla pagina di accesso</a></p>' +
+    '</section></main></body></html>'
+  );
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
 /* ---------- sessioni ---------- */
 function newToken() {
   return crypto.randomBytes(32).toString("base64url");
+}
+
+function openSession(user) {
+  const token = newToken();
+  sessions.set(token, {
+    user: user.name,
+    role: user.role,
+    level: user.level,
+    admin: user.admin === true,
+    scope: user.scope,
+    scopeSource: user.scopeSource,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+  return token;
 }
 
 // Ruolo, livello e perimetro vengono riletti dalla configurazione corrente a ogni richiesta
@@ -171,6 +423,7 @@ function getSession(req) {
   }
   s.role = u.role;
   s.level = u.level;
+  s.admin = u.admin === true;
   s.scope = u.scope;
   s.scopeSource = u.scopeSource;
   s.expiresAt = Date.now() + SESSION_TTL_MS; // scadenza scorrevole
@@ -340,13 +593,121 @@ function serveStatic(p, res) {
   res.end(body);
 }
 
+/* ---------- amministrazione di config/access.json ---------- */
+const sha256 = text => crypto.createHash("sha256").update(text).digest("hex");
+
+// Vista di un utente per la pagina admin
+function adminView(u) {
+  return {
+    name: u.name,
+    role: u.role,
+    level: u.level ?? 1,
+    publicKey: u.publicKey,
+    entraOid: u.entraOid || "",
+    entries: u.entries ?? ".*",
+    admin: u.admin === true,
+  };
+}
+
+// Applica i campi modificabili dalla pagina admin; restituisce un nuovo oggetto utente.
+// old è {} per una creazione. Il nome viene validato da parseUsers insieme al resto.
+function applyAdminEdit(old, body) {
+  const str = (key, max) => {
+    const v = body[key];
+    if (typeof v !== "string" || v.length > max) throw httpError(400, `Campo non valido: ${key}`);
+    return v.trim();
+  };
+  if (typeof body.name !== "string" || body.name.length > 64) throw httpError(400, "Nome non valido");
+  const role = body.role;
+  if (!["read", "write"].includes(role)) throw httpError(400, "Ruolo non valido (read o write)");
+  const level = Number(body.level);
+  if (!Number.isInteger(level) || level < 1 || level > 5) throw httpError(400, "Livello non valido (1-5)");
+  if (typeof body.admin !== "boolean") throw httpError(400, "Campo non valido: admin");
+
+  const next = { ...old, name: body.name, role, level, publicKey: str("publicKey", 8000) };
+  const entraOid = str("entraOid", 64);
+  const entries = str("entries", 200);
+  if (entraOid) next.entraOid = entraOid; else delete next.entraOid;
+  if (entries) next.entries = entries; else delete next.entries; // vuoto = tutte le voci
+  if (body.admin) next.admin = true; else delete next.admin;
+  return next;
+}
+
+// Scrittura atomica: file temporaneo e rename, con gli stessi permessi del file originale
+function writeAccessFile(text) {
+  const mode = fs.statSync(ACCESS_FILE).mode & 0o777;
+  const tmp = ACCESS_FILE + ".tmp";
+  fs.writeFileSync(tmp, text, { mode });
+  fs.renameSync(tmp, ACCESS_FILE);
+}
+
+function readAccessState() {
+  const raw = fs.readFileSync(ACCESS_FILE, "utf8");
+  return { raw, cfg: JSON.parse(raw) };
+}
+
+// Controllo di versione: il file non deve essere cambiato dalla lettura della lista
+function assertVersion(version, raw) {
+  if (typeof version !== "string" || version !== sha256(raw)) {
+    throw httpError(409, "Il file è cambiato nel frattempo: ricarica la lista e riprova");
+  }
+}
+
+// Stesse regole dell'avvio, applicate a una copia, più la regola dell'ultimo amministratore
+function validateUsers(candidate) {
+  try {
+    parseUsers(JSON.parse(JSON.stringify(candidate)));
+  } catch (err) {
+    throw httpError(400, err.message);
+  }
+  if (!candidate.some(u => u.admin === true)) {
+    throw httpError(400, "Deve restare almeno un amministratore");
+  }
+}
+
+// Scrive config/access.json, ricarica la configurazione e restituisce la nuova versione
+function saveAccess(cfg, users) {
+  const text = JSON.stringify({ ...cfg, users }, null, 2) + "\n";
+  writeAccessFile(text);
+  refreshUsers();
+  return sha256(text);
+}
+
+function changedFields(a, b) {
+  return Object.keys({ ...a, ...b }).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+}
+
+function nameFromPath(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    throw httpError(400, "Nome non valido");
+  }
+}
+
+function requireAdmin(session) {
+  if (!session.admin) {
+    audit(session.user, "admin-denied");
+    throw httpError(403, "Solo per amministratori");
+  }
+}
+
 /* ---------- router ---------- */
 async function handle(req, res) {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname;
   const m = req.method;
 
+  // Accesso con Microsoft Entra ID (rotte di navigazione, fuori dalle API)
+  if (m === "GET" && p === "/auth/entra/login") return entraStart(res);
+  if (m === "GET" && p === "/auth/entra/callback") return entraCallback(url, res);
+
   if (m === "GET" && !p.startsWith("/api/")) return serveStatic(p, res);
+
+  // Metodi di accesso disponibili (pubblico, senza sessione)
+  if (m === "GET" && p === "/api/auth/config") {
+    return json(res, 200, { entra: ENTRA_ENABLED });
+  }
 
   // 1. Nuova sfida
   if (m === "GET" && p === "/api/challenge") {
@@ -390,15 +751,7 @@ async function handle(req, res) {
     }
 
     const user = USERS.find(u => u.principal === principal);
-    const token = newToken();
-    sessions.set(token, {
-      user: user.name,
-      role: user.role,
-      level: user.level,
-      scope: user.scope,
-      scopeSource: user.scopeSource,
-      expiresAt: Date.now() + SESSION_TTL_MS,
-    });
+    const token = openSession(user);
     audit(user.name, "login", user.role);
     return json(res, 200, { user: user.name, role: user.role, level: user.level }, {
       "Set-Cookie": cookie(token, SESSION_TTL_MS / 1000),
@@ -425,7 +778,72 @@ async function handle(req, res) {
   }
 
   if (m === "GET" && p === "/api/me") {
-    return json(res, 200, { user: session.user, role: session.role, level: session.level, scope: session.scopeSource });
+    return json(res, 200, { user: session.user, role: session.role, level: session.level, admin: session.admin, scope: session.scopeSource });
+  }
+
+  // Amministrazione: CRUD degli utenti in config/access.json
+  if (m === "GET" && p === "/api/admin/users") {
+    requireAdmin(session);
+    const { raw, cfg } = readAccessState();
+    return json(res, 200, { version: sha256(raw), users: (cfg.users || []).map(adminView) });
+  }
+
+  // Create. Nessun await tra la lettura del file e la scrittura: il controllo di versione è affidabile
+  if (m === "POST" && p === "/api/admin/users") {
+    requireAdmin(session);
+    const body = await readBody(req, 16 * 1024);
+    const { raw, cfg } = readAccessState();
+    assertVersion(body.version, raw);
+    const users = cfg.users || [];
+    const next = applyAdminEdit({}, body);
+    const candidate = [...users, next];
+    validateUsers(candidate);
+    const version = saveAccess(cfg, candidate);
+    audit(session.user, "access-create", next.name);
+    return json(res, 201, { version, user: adminView(next) });
+  }
+
+  const um = /^\/api\/admin\/users\/([^/]+)$/.exec(p);
+
+  // Update: anche il nome può cambiare; le sessioni aperte seguono il nuovo nome
+  if (um && m === "PUT") {
+    requireAdmin(session);
+    const oldName = nameFromPath(um[1]);
+    const body = await readBody(req, 16 * 1024);
+    const { raw, cfg } = readAccessState();
+    assertVersion(body.version, raw);
+    const users = cfg.users || [];
+    const idx = users.findIndex(u => u.name === oldName);
+    if (idx < 0) throw httpError(404, "Utente non trovato");
+    const next = applyAdminEdit(users[idx], body);
+    const candidate = users.map((u, i) => (i === idx ? next : u));
+    validateUsers(candidate);
+    const version = saveAccess(cfg, candidate);
+    if (next.name !== oldName) {
+      for (const s of sessions.values()) if (s.user === oldName) s.user = next.name;
+    }
+    const changed = changedFields(users[idx], next).join(", ") || "nessuna modifica";
+    const label = next.name !== oldName ? `${oldName} -> ${next.name}` : oldName;
+    audit(session.user, "access-edit", `${label}: ${changed}`);
+    return json(res, 200, { version, user: adminView(next) });
+  }
+
+  // Delete: non si elimina il proprio account; le sessioni dell'utente eliminato si chiudono
+  if (um && m === "DELETE") {
+    requireAdmin(session);
+    const name = nameFromPath(um[1]);
+    const { raw, cfg } = readAccessState();
+    assertVersion(url.searchParams.get("version"), raw);
+    if (name === session.user) throw httpError(400, "Non puoi eliminare il tuo stesso account");
+    const users = cfg.users || [];
+    const target = users.find(u => u.name === name);
+    if (!target) throw httpError(404, "Utente non trovato");
+    const candidate = users.filter(u => u !== target);
+    validateUsers(candidate);
+    const version = saveAccess(cfg, candidate);
+    for (const [token, s] of sessions) if (s.user === name) sessions.delete(token);
+    audit(session.user, "access-delete", name);
+    return json(res, 200, { version });
   }
 
   // Le voci sopra il livello dell'utente non vengono restituite affatto

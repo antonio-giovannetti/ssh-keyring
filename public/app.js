@@ -131,6 +131,24 @@ function showLogin() {
   $("who").textContent = "";
   show("login", true);
   newChallenge().catch(e => ($("loginErr").textContent = e.message));
+  api("api/auth/config")
+    .then(c => show("entraBox", !!c.entra))
+    .catch(() => show("entraBox", false));
+}
+
+// Esito del ritorno da Microsoft: il server rimanda a /?auth=<motivo>
+const AUTH_MSG = {
+  expired: "La richiesta di accesso con Microsoft è scaduta: riprova.",
+  denied: "Il tuo account Microsoft non è abilitato a questo keyring.",
+  failed: "Accesso con Microsoft non riuscito.",
+};
+
+function showAuthResultFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const reason = params.get("auth");
+  if (!reason) return;
+  $("loginErr").textContent = AUTH_MSG[reason] || AUTH_MSG.failed;
+  history.replaceState(null, "", location.pathname); // pulisce ?auth=, mantiene il sottopercorso
 }
 
 /* ---------- login con file della chiave ---------- */
@@ -173,6 +191,7 @@ async function showVault() {
   const scopeTxt = me.scope && me.scope !== ".*" ? ` · voci: ${me.scope}` : "";
   $("role").textContent = (me.role === "write" ? "lettura e scrittura" : "sola lettura") + scopeTxt + ` · livello ${me.level}`;
   $("add").hidden = me.role !== "write";
+  $("admin").hidden = !me.admin;
   show("vault", true);
   await loadEntries();
 }
@@ -470,5 +489,6 @@ $("f-delete").addEventListener("click", deleteEditor);
     await showVault();
   } catch {
     showLogin();
+    showAuthResultFromUrl();
   }
 })();

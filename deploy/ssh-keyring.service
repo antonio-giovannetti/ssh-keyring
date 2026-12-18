@@ -31,8 +31,8 @@ PrivateDevices=yes
 ProtectSystem=strict
 # /home è di sola lettura (serve per Node.js installato con nvm).
 ProtectHome=read-only
-# Unico percorso scrivibile: voci cifrate e audit log.
-ReadWritePaths=@APP_DIR@/data
+# Percorsi scrivibili: voci cifrate e audit log (data/), utenti della pagina admin (config/).
+ReadWritePaths=@APP_DIR@/data @APP_DIR@/config
 # Le chiavi SSH dell'utente non devono essere leggibili dall'app.
 InaccessiblePaths=@SSH_DIR@
 ProtectKernelTunables=yes

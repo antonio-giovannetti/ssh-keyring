@@ -63,6 +63,46 @@ La chiave non viene caricata sul server: la firma avviene nel browser e il serve
 
 La sfida scade dopo 2 minuti ed è monouso. Se il login fallisce, scegli di nuovo il file.
 
+## Accesso con Microsoft Entra ID (SSO)
+
+In alternativa alla chiave SSH, l'utente può accedere con il proprio account Microsoft Entra ID (OpenID Connect, authorization code con PKCE). La chiave SSH resta sempre disponibile.
+
+1. In Entra ID: **App registrations > New registration**, tipo **Web**, URI di reindirizzamento `https://<tuo-host>/auth/entra/callback`. Poi **Certificates & secrets > New client secret**.
+2. Imposta le quattro variabili in `/etc/ssh-keyring/keyring.env` (vedi `deploy/keyring.env.example`):
+   - `ENTRA_TENANT_ID`: ID della directory (tenant)
+   - `ENTRA_CLIENT_ID`: ID dell'applicazione (client)
+   - `ENTRA_CLIENT_SECRET`: il valore del client secret
+   - `ENTRA_REDIRECT_URI`: lo stesso URI registrato in Entra ID
+3. Per ogni utente che può usare Microsoft, aggiungi in `config/access.json` l'**Object ID** dell'utente (Entra ID > Users > utente > *Object ID*). Il login è consentito solo a chi ha questo campo; il nome utente nel keyring resta quello configurato.
+
+```json
+{ "name": "alice", "entraOid": "9b1d2c3e-0000-4000-8000-123456789abc", "publicKey": "ssh-ed25519 AAAA... alice@laptop", "role": "write" }
+```
+
+Il campo `publicKey` resta obbligatorio anche per chi usa solo Microsoft. Se non tutte e quattro le variabili sono impostate, il pulsante non compare. Se sono impostate in modo incompleto, il server non parte.
+
+Il token di Entra ID viene verificato (firma RS256 con le chiavi pubbliche del tenant, emittente, destinatario, tenant, scadenza, nonce). Il client secret resta sul server. Gli accessi vengono registrati nell'audit log con la dicitura `(entra)`.
+
+## Pagina di amministrazione (`/admin`)
+
+Gli utenti con `"admin": true` in `config/access.json` vedono il link **Amministrazione** nella pagina principale e possono aprire `/admin`, dove vedono la lista di tutti gli utenti e possono:
+
+- **creare** un utente (nome, entraOid, chiave pubblica, ruolo, livello, perimetro di voci, flag amministratore);
+- **modificare** un utente, nome compreso: le sessioni aperte di quell'utente seguono il nuovo nome;
+- **eliminare** un utente. Non è possibile eliminare il proprio account. Le voci del keyring restano invariate.
+
+Regole valide per ogni operazione:
+- ogni salvataggio applica le stesse validazioni dell'avvio; se il risultato non è valido, il file non viene scritto;
+- la scrittura di `config/access.json` è atomica;
+- il salvataggio viene rifiutato se il file è cambiato nel frattempo (conflitto di versione: ricarica la lista);
+- deve restare almeno un amministratore;
+- ruolo, livello, perimetro e flag amministratore valgono subito anche per le sessioni già aperte;
+- ogni operazione va nell'audit log (`access-create`, `access-edit`, `access-delete`), senza chiavi pubbliche.
+
+API (solo amministratori): `GET /api/admin/users`, `POST /api/admin/users`, `PUT /api/admin/users/<nome>`, `DELETE /api/admin/users/<nome>?version=<versione>`.
+
+La unit systemd (`deploy/ssh-keyring.service`) rende scrivibili solo `data/` e `config/` (`ReadWritePaths`). Dopo un aggiornamento della unit, rigenerala con `sudo ./deploy/install.sh`: senza, la pagina admin fallisce con `EROFS` quando salva.
+
 ## Esecuzione come servizio (systemd)
 
 Il servizio gira come utente `admin`, direttamente dalla cartella del progetto (`/home/admin/ssh-keyring`), senza copie in `/opt`.

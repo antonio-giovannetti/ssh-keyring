@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amministrazione accessi</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <strong>Amministrazione accessi</strong>
+  <span id="who" class="muted"></span>
+  <span class="grow"></span>
+  <a class="button" href="./">Torna al keyring</a>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row toolbar">
+      <input id="filter" placeholder="Filtra per nome, entraOid, ruolo…" autocomplete="off" spellcheck="false">
+      <button id="new" class="primary" type="button">+ Nuovo utente</button>
+    </div>
+    <p id="listErr" class="error" role="alert"></p>
+    <div class="table-wrap">
+      <table class="users">
+        <thead>
+          <tr><th>Nome</th><th>Ruolo</th><th>Livello</th><th>entraOid</th><th>Perimetro voci</th><th>Admin</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p id="empty" class="muted" hidden>Nessun utente corrisponde al filtro.</p>
+  </section>
+
+  <section id="editor" class="card narrow" hidden>
+    <form id="userForm" autocomplete="off">
+      <h2 id="title"></h2>
+      <label>Nome (lettere, cifre, spazi, . _ ' -; max 64, senza spazi iniziali o finali)
+        <input id="f-name" spellcheck="false">
+      </label>
+      <label>entraOid (Object ID di Entra ID; vuoto = nessun accesso Microsoft)
+        <input id="f-entraOid" spellcheck="false">
+      </label>
+      <label>Chiave pubblica SSH
+        <textarea id="f-publicKey" rows="3" spellcheck="false"></textarea>
+      </label>
+      <label>Ruolo
+        <select id="f-role">
+          <option value="read">read – sola lettura</option>
+          <option value="write">write – lettura e scrittura</option>
+        </select>
+      </label>
+      <label>Livello di sicurezza
+        <select id="f-level">
+          <option value="1">1 – basso</option>
+          <option value="2">2</option>
+          <option value="3">3 – medio</option>
+          <option value="4">4</option>
+          <option value="5">5 – alto</option>
+        </select>
+      </label>
+      <label>Perimetro voci (regex sul nome, vuoto = tutte)
+        <input id="f-entries" spellcheck="false">
+      </label>
+      <label class="check"><input id="f-admin" type="checkbox"> Amministratore (può usare questa pagina)</label>
+      <p id="editorErr" class="error" role="alert"></p>
+      <div class="row">
+        <button id="cancel" type="button">Annulla</button>
+        <span class="grow"></span>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status"></div>
+<script src="admin.js"></script>
+</body>
+</html>
