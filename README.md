@@ -11,7 +11,6 @@ Il server usa solo Node.js (nessuna dipendenza esterna) e `ssh-keygen` di OpenSS
 
 - Node.js 18 o superiore
 - OpenSSH 8.2 o superiore sul server (per `ssh-keygen -Y`)
-- OpenSSH sul computer client
 
 ## Installazione
 
