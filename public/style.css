@@ -78,3 +78,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .tree-toggle { padding: 2px 8px; min-width: 2.2em; }
 /* Rientro per livello di profondità (--depth impostato da app.js) */
 .folder, .item { margin-left: calc(var(--depth, 0) * 24px); }
+
+.level-1 { color: #16a34a; border: 3px solid #16a34a; }
+.level-2 { color: #84cc16; border: 3px solid #84cc16; }
+.level-3 { color: #eab308; border: 3px solid #eab308; }
+.level-4 { color: #f97316; border: 3px solid #f97316; }
+.level-5 { color: #dc2626; border: 3px solid #dc2626; }
+.hdr-level-1 { border-bottom: 3px solid #16a34a; }
+.hdr-level-2 { border-bottom: 3px solid #84cc16; }
+.hdr-level-3 { border-bottom: 3px solid #eab308; }
+.hdr-level-4 { border-bottom: 3px solid #f97316; }
+.hdr-level-5 { border-bottom: 3px solid #dc2626; }

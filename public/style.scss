@@ -44,6 +44,13 @@ $level-colors: (
   }
 }
 
+// Intestazione: bordo inferiore del colore del livello dell'utente
+@each $level, $color in $level-colors {
+  .hdr-level-#{$level} {
+    border-bottom: 3px solid $color;
+  }
+}
+
 
 :root {
   --bg: #{$bg-light};

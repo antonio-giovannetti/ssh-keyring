@@ -192,6 +192,7 @@ async function showVault() {
   $("role").textContent = (me.role === "write" ? "lettura e scrittura" : "sola lettura") + scopeTxt + ` · livello ${me.level}`;
   $("add").hidden = me.role !== "write";
   $("admin").hidden = !me.admin;
+  $("topbar").className = "top hdr-level-" + me.level;
   show("vault", true);
   await loadEntries();
 }
