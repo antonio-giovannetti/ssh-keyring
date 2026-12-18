@@ -79,7 +79,7 @@ In alternativa alla chiave SSH, l'utente può accedere con il proprio account Mi
 { "name": "alice", "entraOid": "9b1d2c3e-0000-4000-8000-123456789abc", "publicKey": "ssh-ed25519 AAAA... alice@laptop", "role": "write" }
 ```
 
-Il campo `publicKey` resta obbligatorio anche per chi usa solo Microsoft. Se non tutte e quattro le variabili sono impostate, il pulsante non compare. Se sono impostate in modo incompleto, il server non parte.
+Per chi usa solo Microsoft il campo `publicKey` è facoltativo: basta `entraOid`. Chi non ha né chiave né `entraOid` viene rifiutato. Se non tutte e quattro le variabili sono impostate, il pulsante non compare. Se sono impostate in modo incompleto, il server non parte.
 
 Il token di Entra ID viene verificato (firma RS256 con le chiavi pubbliche del tenant, emittente, destinatario, tenant, scadenza, nonce). Il client secret resta sul server. Gli accessi vengono registrati nell'audit log con la dicitura `(entra)`.
 

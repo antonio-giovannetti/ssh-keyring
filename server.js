@@ -81,7 +81,8 @@ const SIGNERS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "keyring-"));
 const SIGNERS_FILE = path.join(SIGNERS_DIR, "allowed_signers");
 
 function writeAllowedSigners(users) {
-  const content = users.map(u => `${u.principal} ${u.publicKey.trim()}`).join("\n") + "\n";
+  // Solo gli utenti con chiave SSH entrano nel file dei firmatari (gli utenti solo Entra ID no)
+  const content = users.filter(u => u.publicKey).map(u => `${u.principal} ${u.publicKey.trim()}`).join("\n") + "\n";
   fs.writeFileSync(SIGNERS_FILE, content, { mode: 0o600 });
   return SIGNERS_FILE;
 }
@@ -137,7 +138,12 @@ function parseUsers(users) {
       throw new Error(`Regex "entries" non valida per ${u.name}: ${e.message}`);
     }
     u.scopeSource = src;
-    if (/[\r\n]/.test(u.publicKey) || !/^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+/.test(u.publicKey)) {
+    // Chiave SSH: obbligatoria solo se l'utente non ha entraOid (accesso solo Microsoft)
+    const hasKey = typeof u.publicKey === "string" && u.publicKey.trim() !== "";
+    if (!hasKey && !u.entraOid) {
+      throw new Error(`Serve una chiave pubblica o un entraOid per ${u.name}`);
+    }
+    if (hasKey && (/[\r\n]/.test(u.publicKey) || !/^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+/.test(u.publicKey))) {
       throw new Error(`Chiave pubblica non valida per ${u.name}`);
     }
     // Object ID dell'utente in Entra ID (facoltativo): abilita l'accesso con Microsoft
@@ -602,7 +608,7 @@ function adminView(u) {
     name: u.name,
     role: u.role,
     level: u.level ?? 1,
-    publicKey: u.publicKey,
+    publicKey: u.publicKey || "",
     entraOid: u.entraOid || "",
     entries: u.entries ?? ".*",
     admin: u.admin === true,
@@ -624,7 +630,9 @@ function applyAdminEdit(old, body) {
   if (!Number.isInteger(level) || level < 1 || level > 5) throw httpError(400, "Livello non valido (1-5)");
   if (typeof body.admin !== "boolean") throw httpError(400, "Campo non valido: admin");
 
-  const next = { ...old, name: body.name, role, level, publicKey: str("publicKey", 8000) };
+  const next = { ...old, name: body.name, role, level };
+  const publicKey = str("publicKey", 8000);
+  if (publicKey) next.publicKey = publicKey; else delete next.publicKey; // vuota = solo accesso Microsoft
   const entraOid = str("entraOid", 64);
   const entries = str("entries", 200);
   if (entraOid) next.entraOid = entraOid; else delete next.entraOid;
