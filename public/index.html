@@ -63,6 +63,26 @@
 
   <!-- Keyring -->
   <section id="vault" hidden>
+    <details id="genpanel" class="card gen">
+      <summary>Generatore password</summary>
+      <div class="gen-body">
+        <div class="row">
+          <input id="gen-out" readonly spellcheck="false" autocomplete="off" aria-label="Password generata">
+          <button id="gen-new" class="primary" type="button">Genera</button>
+          <button id="gen-copy" type="button">Copia</button>
+        </div>
+        <label>Lunghezza: <span id="gen-len-val">24</span>
+          <input id="gen-len" type="range" min="8" max="64" value="24">
+        </label>
+        <div class="row checks">
+          <label class="check"><input id="gen-upper" type="checkbox" checked> Maiuscole (A–Z)</label>
+          <label class="check"><input id="gen-lower" type="checkbox" checked> Minuscole (a–z)</label>
+          <label class="check"><input id="gen-digits" type="checkbox" checked> Numeri (0–9)</label>
+          <label class="check"><input id="gen-symbols" type="checkbox" checked> Caratteri speciali (!@#…)</label>
+        </div>
+        <p id="gen-err" class="error" role="alert"></p>
+      </div>
+    </details>
     <div class="row toolbar">
       <input id="search" placeholder="Cerca…" autocomplete="off">
       <button id="add" class="primary">+ Nuova voce</button>

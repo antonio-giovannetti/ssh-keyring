@@ -307,6 +307,17 @@ td.actions-cell { white-space: nowrap; text-align: right;
 }
 button:disabled { opacity: .5; cursor: not-allowed; }
 
+.gen {
+  margin-bottom: 14px; padding: 12px 16px;
+  summary { cursor: pointer; font-weight: 600; }
+  .gen-body { margin-top: 12px; }
+  .gen-body label { margin: 10px 0; }
+  .gen-body .row input#gen-out { flex: 1; min-width: 200px; margin: 0; font-family: $font-mono; }
+  .gen-body .checks { gap: 16px; }
+  .gen-body .checks label { margin: 0; }
+}
+
+
 .cmdbox {
   display: flex;
   gap: 8px;

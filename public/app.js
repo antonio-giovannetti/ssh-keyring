@@ -430,10 +430,51 @@ function closeEditor() {
   show("vault", true);
 }
 
-function generatePassword(len = 24) {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+";
-  const r = crypto.getRandomValues(new Uint32Array(len));
-  return Array.from(r, x => chars[x % chars.length]).join("");
+/* ---------- generatore password ---------- */
+const CHARSETS = {
+  upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  lower: "abcdefghijklmnopqrstuvwxyz",
+  digits: "0123456789",
+  symbols: "!@#$%^&*-_=+?",
+};
+
+// Indice casuale uniforme in [0, n): scarta i valori che distorcerebbero la distribuzione (modulo)
+function randomIndex(n) {
+  const limit = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(buf);
+  } while (buf[0] >= limit);
+  return buf[0] % n;
+}
+
+// Password di lunghezza len con i gruppi scelti (chiavi di CHARSETS): almeno un carattere per gruppo, poi mescolata
+function generatePassword(len = 24, sets = Object.keys(CHARSETS)) {
+  if (!sets.length) throw new Error("Seleziona almeno un tipo di carattere");
+  if (len < sets.length) throw new Error(`Lunghezza minima ${sets.length} con i tipi scelti`);
+  const groups = sets.map(k => CHARSETS[k]);
+  const all = groups.join("");
+  const out = groups.map(g => g[randomIndex(g.length)]);
+  while (out.length < len) out.push(all[randomIndex(all.length)]);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out.join("");
+}
+
+// Pannello nella home
+function runGenerator() {
+  const len = Number($("gen-len").value);
+  const sets = Object.keys(CHARSETS).filter(k => $("gen-" + k).checked);
+  $("gen-len-val").textContent = String(len);
+  try {
+    $("gen-out").value = generatePassword(len, sets);
+    $("gen-err").textContent = "";
+  } catch (err) {
+    $("gen-out").value = "";
+    $("gen-err").textContent = err.message;
+  }
 }
 
 async function saveEditor() {
@@ -497,6 +538,9 @@ $("sig").addEventListener("input", () => {
 $("logout").addEventListener("click", logout);
 $("search").addEventListener("input", renderList);
 $("add").addEventListener("click", () => openEditor(null));
+["gen-len", "gen-upper", "gen-lower", "gen-digits", "gen-symbols"].forEach(id => $(id).addEventListener("input", runGenerator));
+$("gen-new").addEventListener("click", runGenerator);
+$("gen-copy").addEventListener("click", () => copy($("gen-out").value, "Password copiata"));
 $("gen").addEventListener("click", () => {
   $("f-secret").value = generatePassword();
   $("f-secret").type = "text";
@@ -509,6 +553,7 @@ $("editorForm").addEventListener("submit", e => {
 $("f-delete").addEventListener("click", deleteEditor);
 
 /* ---------- avvio ---------- */
+runGenerator();
 (async function init() {
   try {
     me = await api("api/me");
