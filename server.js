@@ -68,6 +68,7 @@ const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/entraid.svg": ["entraid.svg", "image/svg+xml; charset=utf-8"],
   "/sshsign.js": ["sshsign.js", "text/javascript; charset=utf-8"],
   "/admin": ["admin.html", "text/html; charset=utf-8"],
   "/admin/": ["admin.html", "text/html; charset=utf-8"],
@@ -588,14 +589,43 @@ function assertLevel(session, level) {
   }
 }
 
+/* ---------- style.scss: ricompilato in automatico quando il file cambia ---------- */
+const SCSS_FILE = path.join(PUBLIC_DIR, "style.scss");
+const CSS_FILE = path.join(PUBLIC_DIR, "style.css");
+let sass = null;
+try {
+  sass = require("sass");
+} catch {
+  console.warn("Pacchetto 'sass' non installato (npm install): uso style.css così com'è.");
+}
+let styleMtime = -1;
+
+function ensureStyle() {
+  if (!sass || !fs.existsSync(SCSS_FILE)) return;
+  const mtime = fs.statSync(SCSS_FILE).mtimeMs;
+  if (mtime === styleMtime) return;
+  styleMtime = mtime; // anche in caso di errore: non si ricompila finché il file non cambia di nuovo
+  try {
+    fs.writeFileSync(CSS_FILE, sass.compile(SCSS_FILE, { style: "expanded" }).css);
+    console.log("style.css ricompilato da style.scss");
+  } catch (err) {
+    console.error("Errore in style.scss, resta l'ultimo style.css valido:", err.message);
+  }
+}
+
 function serveStatic(p, res) {
   const entry = STATIC[p];
   if (!entry) {
     res.writeHead(404, SECURITY_HEADERS);
     return res.end("Not found");
   }
+  const extra = {};
+  if (p === "/style.css") {
+    ensureStyle();
+    extra["Cache-Control"] = "no-cache"; // il browser ricarica il CSS a ogni modifica
+  }
   const body = fs.readFileSync(path.join(PUBLIC_DIR, entry[0]));
-  res.writeHead(200, { "Content-Type": entry[1], ...SECURITY_HEADERS });
+  res.writeHead(200, { "Content-Type": entry[1], ...extra, ...SECURITY_HEADERS });
   res.end(body);
 }
 
@@ -974,6 +1004,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+ensureStyle();
 
 server.listen(PORT, HOST, () => {
   console.log(`Keyring in ascolto su http://${HOST}:${PORT}`);

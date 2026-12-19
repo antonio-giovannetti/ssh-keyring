@@ -1,4 +1,4 @@
-// Sorgente SCSS di style.css. Compilare con: sass style.scss style.css
+// Sorgente SCSS di style.css. Ricompilato automaticamente da server.js con npm start (richiede npm install).
 // Le variabili SCSS sono solo per il compilatore; i colori restano anche come
 // custom properties su :root, così il tema scuro funziona come prima.
 
@@ -292,6 +292,9 @@ input, textarea, select, button {
   }
 }
 
+a img{
+	margin-right: .5rem; vertical-align: middle;
+}
 a.button {
   display: inline-block; text-decoration: none; font-size: 14px; padding: 7px 13px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
